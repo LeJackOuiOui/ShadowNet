@@ -166,10 +166,110 @@ class _TerminalScreenState extends State<TerminalScreen> {
   // ── AUTODESTRUCCIÓN ──────────────────────────────────────────────────────
 
   // ── GEOLOCALIZACIÓN ──────────────────────────────────────────────────────
+  void _iniciarGeoRadar() async {
+    LocationPermission permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.deniedForever) return;
+
+    Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 5,
+      ),
+    ).listen((Position position) {
+      if (mounted) setState(() => _currentPosition = position);
+    });
+  }
 
   // ── BUILD ────────────────────────────────────────────────────────────────
 
   // ── PANTALLA PRINCIPAL ───────────────────────────────────────────────────
+
+  Widget _buildRadarList() {
+    if (_currentPosition == null) {
+      return const Text("> BUSCANDO SATÉLITES...");
+    }
+
+    final nodosDetectados = _nodos.map((nodo) {
+      double distancia = Geolocator.distanceBetween(
+        _currentPosition!.latitude,
+        _currentPosition!.longitude,
+        nodo['lat'],
+        nodo['lng'],
+      );
+      return {...nodo, 'distancia': distancia};
+    }).toList();
+
+    return ListView.builder(
+      itemCount: nodosDetectados.length,
+      itemBuilder: (context, index) {
+        final nodo = nodosDetectados[index];
+        final double dist = nodo['distancia'];
+
+        final bool completada = dist <= 500;
+
+        return GestureDetector(
+          onTap: () async {
+            if (completada) {
+              // Vibrar si está completada
+              if (await Vibration.hasVibrator() ?? false) {
+                Vibration.vibrate(pattern: [0, 200, 200, 600, 200, 200]);
+              }
+              _completarMision();
+            } else {
+              // Mostrar mensaje si no está completada
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      "MISIÓN NO COMPLETADA - FALTAN ${dist.toStringAsFixed(0)} METROS",
+                    ),
+                  ),
+                );
+              }
+            }
+          },
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 15),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: completada ? Colors.green : const Color(0xFF00FF41),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "> NODO ${nodo['nombre']}",
+                  style: TextStyle(
+                    color: completada ? Colors.green : Colors.orange,
+                  ),
+                ),
+                Text("  OBJETIVO: ${nodo['mision']}"),
+                completada
+                    ? const Text("  MISIÓN COMPLETADA ✅")
+                    : Text("  FALTAN: ${dist.toStringAsFixed(0)} METROS"),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _completarMision() async {
+    if (await Vibration.hasVibrator() ?? false) {
+      Vibration.vibrate(pattern: [0, 200, 200, 600, 200, 200]);
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("MISIÓN COMPLETADA - SEÑAL ENVIADA")),
+      );
+    }
+  }
 
   // ── PANTALLA DE BLOQUEO ──────────────────────────────────────────────────
 
